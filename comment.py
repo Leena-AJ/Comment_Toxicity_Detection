@@ -14,13 +14,6 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("💬 Comment Toxicity Detection using Deep Learning")
-
-st.markdown("""
-This application predicts whether a comment belongs to one or more toxicity categories using a Deep Learning (LSTM) model.
-""")
-
-st.divider()
 
 # --------------------------------------------------
 # Load Model & Tokenizer
@@ -100,89 +93,94 @@ page = st.sidebar.radio(
 
 if page == "Home":
 
-    st.header("Real-Time Comment Toxicity Prediction")
+    st.title("💬 Comment Toxicity Detection using Deep Learning")
 
-    st.subheader("Choose Input Method")
+    st.markdown("""
+    This application predicts whether a comment belongs to one or more toxicity categories using an LSTM Deep Learning model.
+    """)
+    
 
-    input_method = st.radio(
-        "Select one option",
-        ("Type Your Own Comment", "Use Sample Comment")
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "🤖 Model",
+        "LSTM"
     )
 
-    if input_method == "Type Your Own Comment":
+    col2.metric(
+        "📝 Classes",
+        "6"
+    )
 
-        comment = st.text_area(
-            "Enter Comment",
-            height=150
-        )
+    col3.metric(
+        "🎯 Validation Accuracy",
+        "99.39%"
+    )
 
-        final_comment = comment
+    col4.metric(
+        "📊 Micro F1",
+        "0.803"
+    )
 
-    else:
+    
+    st.divider()
 
-        sample_comments = [
-
-            "I love this movie",
-
-            "You are an idiot",
-
-            "I will kill you",
-
-            "You are stupid and useless",
-
-            "Have a wonderful day"
-
-        ]
-
-        final_comment = st.selectbox(
-
-            "Choose a Sample Comment",
-
-            sample_comments
-
-        )
-
+    comment = st.text_area(
+        "Enter Comment",
+        height=150,
+        placeholder="Type a comment here..."
+    )
+       
     if st.button("Predict"):
 
-        # If user typed a comment, use it.
-        if comment.strip() != "":
-
-            final_comment = comment
-
-        # Otherwise use sample.
-        elif selected_sample != "":
-
-            final_comment = selected_sample
-
-        else:
-
-            st.warning("Please enter a comment or choose a sample.")
-
+        if comment.strip() == "":
+            st.warning("Please enter a comment.")
             st.stop()
 
-        prediction = predict_comment(final_comment)
+        clean = clean_text(comment)
 
-        st.success("Prediction Completed")
+        sequence = tokenizer.texts_to_sequences([clean])
+
+        padded = pad_sequences(
+            sequence,
+            maxlen=MAX_LENGTH,
+            padding="post",
+            truncating="post"
+        )
+
+        prediction = model.predict(padded, verbose=0)[0]
 
         result_df = pd.DataFrame({
-
             "Category": labels,
-
-            "Probability": np.round(prediction,4),
-
-            "Prediction":[
-
-                "✅ Yes" if x>0.5 else "❌ No"
-
-                for x in prediction
-
-            ]
-
+            "Probability": prediction.round(4),
+            "Prediction": (prediction > 0.5).astype(int)
         })
+
+        # Predicted labels summary
+        predicted_labels = [
+            label.replace("_", " ").title()
+            for label, pred in zip(labels, (prediction > 0.5).astype(int))
+            if pred == 1
+        ]
+
+        st.subheader("Prediction Summary")
+
+        if predicted_labels:
+            st.success(
+                "This comment is classified as: **" +
+                ", ".join(predicted_labels) +
+                "**"
+            )
+        else:
+            st.success("✅ This comment is classified as **Non-Toxic**.")
 
         st.subheader("Prediction Results")
 
-        st.dataframe(result_df)
+        st.dataframe(
+            result_df,
+            use_container_width=True
+        )
+    
 
 # ==================================================
 # BULK PREDICTION
@@ -210,43 +208,45 @@ elif page == "Bulk Prediction":
 
         else:
 
-            clean_comments = df["comment_text"].apply(clean_text)
+            if st.button("Predict CSV"):
+               with st.spinner("Predicting comments... Please wait."):
 
-            sequences = tokenizer.texts_to_sequences(clean_comments)
+                clean_comments = df["comment_text"].apply(clean_text)
 
-            padded = pad_sequences(
-                sequences,
-                maxlen=MAX_LENGTH,
-                padding="post",
-                truncating="post"
-            )
+                sequences = tokenizer.texts_to_sequences(clean_comments)
 
-            predictions = model.predict(padded, verbose=0)
+                padded = pad_sequences(
+                    sequences,
+                    maxlen=MAX_LENGTH,
+                    padding="post",
+                    truncating="post"
+                )
 
-            prediction_df = pd.DataFrame(
-                predictions,
-                columns=labels
-            )
+                predictions = model.predict(padded, verbose=0)
 
-            for col in labels:
-                prediction_df[col] = (
-                    prediction_df[col] > 0.5
-                ).astype(int)
+                prediction_df = pd.DataFrame(
+                    predictions,
+                    columns=labels
+                )
 
-            final_df = pd.concat([df, prediction_df], axis=1)
+                for col in labels:
+                    prediction_df[col] = (
+                        prediction_df[col] > 0.5
+                    ).astype(int)
 
-            st.subheader("Prediction Results")
+                final_df = pd.concat([df, prediction_df], axis=1)
 
-            st.dataframe(final_df)
+                st.subheader("Prediction Results")
+                st.dataframe(final_df)
 
-            csv = final_df.to_csv(index=False)
+                csv = final_df.to_csv(index=False)
 
-            st.download_button(
-                "Download Prediction CSV",
-                csv,
-                "CommentToxicity_predictions.csv",
-                "text/csv"
-            )    
+                st.download_button(
+                    "Download Prediction CSV",
+                    csv,
+                    "CommentToxicity_predictions.csv",
+                    "text/csv"
+                )
 
 # ==================================================
 # MODEL PERFORMANCE
@@ -255,6 +255,8 @@ elif page == "Bulk Prediction":
 elif page == "Model Performance":
 
     st.header("Model Performance")
+    st.info(
+    "The model was evaluated using Accuracy, Precision, Recall, F1-Score and Confusion Matrix.")
 
     metrics = pd.DataFrame({
 
@@ -284,16 +286,123 @@ elif page == "Model Performance":
 
     st.table(metrics)
 
-    st.subheader("Project Summary")
+    support = pd.DataFrame({
+
+        "Class":[
+
+            "Toxic",
+
+            "Severe Toxic",
+
+            "Obscene",
+
+            "Threat",
+
+            "Insult",
+
+            "Identity Hate"
+
+        ],
+
+        "Support":[
+
+            15294,
+
+            1595,
+
+            8449,
+
+            478,
+
+            7877,
+
+            1405
+
+        ]
+
+    })
+
+    st.subheader("Training Samples per Class")
+
+    st.bar_chart(
+        support.set_index("Class") )
+
+    st.caption(
+        "Threat and Identity Hate contain fewer training samples, resulting in lower prediction performance."
+
+    )
+
+    metrics_chart = pd.DataFrame({
+
+        "Metric":[
+            "Micro Precision",
+            "Micro Recall",
+            "Micro F1",
+            "Macro Precision",
+            "Macro Recall",
+            "Macro F1"
+        ],
+
+        "Score":[
+            0.875,
+            0.742,
+            0.803,
+            0.743,
+            0.411,
+            0.434
+        ]
+
+    })
+    st.subheader("Overall Metric Comparison")
+
+    st.bar_chart(metrics_chart.set_index("Metric"))
+
+
+    
+    st.subheader("Training Accuracy")
+
+    accuracy_df = pd.DataFrame({
+        "Epoch": [1, 2, 3, 4, 5],
+        "Training Accuracy": [0.9153, 0.9929, 0.9926, 0.9913, 0.9842],
+        "Validation Accuracy": [0.9941, 0.9941, 0.9941, 0.9941, 0.9939]
+    })
+
+    st.dataframe(
+        accuracy_df.style.format({
+            "Training Accuracy": "{:.4f}",
+            "Validation Accuracy": "{:.4f}"
+        }),
+        use_container_width=True
+    )
+
+    st.subheader("Training Loss")
+
+    loss_df = pd.DataFrame({
+        "Epoch": [1, 2, 3, 4, 5],
+        "Training Loss": [0.1463, 0.0882, 0.0491, 0.0422, 0.0372],
+        "Validation Loss": [0.1401, 0.0532, 0.0492, 0.0497, 0.0552]
+    })
+
+    st.dataframe(
+        loss_df.style.format({
+            "Training Loss": "{:.4f}",
+            "Validation Loss": "{:.4f}"
+        }),
+        use_container_width=True
+    )
+            
+
+    st.subheader("Model Configuration")
 
     st.markdown("""
-- Model Used : LSTM (Long Short-Term Memory)
-- Embedding Dimension : 128
-- Vocabulary Size : 50000
-- Maximum Sequence Length : 200
-- Optimizer : Adam
-- Loss Function : Binary Crossentropy
-- Epochs : 5
-- Batch Size : 32
-""")
-    
+    - Model Used : LSTM (Long Short-Term Memory)
+    - Embedding Dimension : 128
+    - Vocabulary Size : 50000
+    - Maximum Sequence Length : 200
+    - Activation Function : Sigmoid
+    - Output Layer : 6 Neurons           
+    - Optimizer : Adam
+    - Loss Function : Binary Crossentropy
+    - Epochs : 5
+    - Batch Size : 32
+    """)
